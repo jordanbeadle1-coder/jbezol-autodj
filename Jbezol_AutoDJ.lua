@@ -1,5 +1,5 @@
 --[[
-    JBEZOL AUTO-DJ  v6.1  -  for Matcha (Lua VM)  -  THE RAVE DJ console
+    JBEZOL AUTO-DJ  v6.2  -  for Matcha (Lua VM)  -  THE RAVE DJ console
     Built from the real DJConsole layout. Buttons are found by POSITION (Matcha can't read
     their text), the deck times / titles / track list are read directly.
 
@@ -7,7 +7,7 @@
     F7 = aim test   F8 = test click   F4 = self-test
 ]]
 
-print("[Auto-DJ] v6.1 loading...")
+print("[Auto-DJ] v6.2 loading...")
 -- remove the old Matcha tab from earlier versions, and stop any older copy of this script
 pcall(function() UI.RemoveTab("Jbezol Auto-DJ") end)
 local RUN_ID = tostring(os and os.clock and os.clock() or 0) .. "-" .. tostring(math.random(1, 1e9))
@@ -1711,8 +1711,8 @@ task.spawn(function()
 end)
 
 ------------------------------------------------------------------------------------------
--- JBEZOL MENU (red + black, drawn over Roblox - the game stays clickable)
--- INSERT or RIGHT SHIFT = show/hide   UP/DOWN = move   LEFT/RIGHT = change   ENTER = toggle / run
+-- JBEZOL WINDOW (red + black, drawn over Roblox, mouse controlled, animated)
+-- INSERT or RIGHT SHIFT = show/hide. Drag it by the header.
 ------------------------------------------------------------------------------------------
 local CFG_FILE = "jbezol_autodj.cfg"
 local function saveCfg()
@@ -1748,220 +1748,347 @@ local function knobTest()
     log(S.status)
 end
 
-local ITEMS = {
-    { sec = "AUTO DJ" },
-    { id = "adj_on", label = "Auto DJ running", kind = "toggle", def = false },
-    { id = "adj_lib", label = "Songs from", kind = "combo", def = 0, opts = { "My favorites", "Whole library" } },
-    { id = "adj_set2", label = "Setlist", kind = "combo", def = 0, opts = { "Smart", "Build-up", "Build-up shuffled", "Peak 160+", "Uptempo 200+" } },
-    { id = "adj_setmins", label = "Smart energy build (min)", kind = "num", def = 45, min = 10, max = 120, step = 5 },
-    { id = "adj_bars", label = "Blend length (bars)", kind = "num", def = 16, min = 4, max = 32, step = 4 },
-    { id = "adj_blendmax", label = "Blend if BPM gap under %", kind = "num", def = 5, min = 1, max = 12, step = 0.5 },
-    { id = "adj_reset", label = "Reset pitch after blend", kind = "toggle", def = true },
-    { id = "adj_loop", label = "Loop setlist", kind = "toggle", def = true },
-    { act = "skip", label = "SKIP / MIX NOW  (F10)" },
-    { sec = "MIXING" },
-    { id = "adj_style2", label = "Transition style", kind = "combo", def = 0, opts = { "Smart", "Mix it up", "Filter sweeps", "Echo outs", "Bass swap" } },
-    { id = "adj_mixout2", label = "Mix out", kind = "combo", def = 0, opts = { "On the drops", "At the outro", "After last drop", "Time limit" } },
-    { id = "adj_minplay", label = "Drops: play at least (s)", kind = "num", def = 60, min = 20, max = 180, step = 10 },
-    { id = "adj_maxplay", label = "Time limit per song (s)", kind = "num", def = 90, min = 45, max = 240, step = 15 },
-    { id = "adj_wave", label = "Read the waveform", kind = "toggle", def = true },
-    { id = "adj_dropstart", label = "Hard cuts start at the drop", kind = "toggle", def = true },
-    { id = "adj_knobs", label = "Use mixer knobs", kind = "toggle", def = true },
-    { id = "adj_crazy", label = "Crazy mode (tricks)", kind = "toggle", def = true },
-    { id = "adj_trickbars", label = "Trick every (bars)", kind = "num", def = 32, min = 8, max = 64, step = 8 },
-    { sec = "RAVE FX" },
-    { id = "adj_loud", label = "LOUD on start", kind = "toggle", def = true },
-    { id = "adj_hype", label = "Hype level", kind = "num", def = 2, min = 0, max = 3, step = 1 },
-    { id = "adj_horn", label = "Air horn on drops", kind = "toggle", def = true },
-    { id = "adj_pyro", label = "Fire + CO2 on drops", kind = "toggle", def = true },
-    { id = "adj_overlay", label = "Status text at the top", kind = "toggle", def = true },
-    { act = "loud", label = "MAKE IT LOUD NOW" },
-    { act = "drop", label = "FIRE A DROP NOW" },
-    { sec = "SETUP" },
-    { id = "adj_autoyoff", label = "Auto click offset", kind = "toggle", def = true },
-    { id = "adj_yoff2", label = "Manual click offset (px)", kind = "num", def = 24, min = -80, max = 80, step = 2 },
-    { act = "selftest", label = "SELF-TEST  (F4)" },
-    { act = "testclick", label = "TEST CLICK  (F8)" },
-    { act = "aim", label = "AIM TEST  (F7)" },
-    { act = "knobtest", label = "KNOB TEST" },
+-- PAGES: what's on each tab of the window
+local PAGES = {
+    { name = "AUTO DJ", items = {
+        { id = "adj_lib", label = "Songs from", kind = "combo", def = 0, opts = { "My favorites", "Whole library" } },
+        { id = "adj_set2", label = "Setlist", kind = "combo", def = 0, opts = { "Smart", "Build-up", "Shuffled", "Peak 160+", "Uptempo 200+" } },
+        { id = "adj_setmins", label = "Energy build (min)", kind = "num", def = 45, min = 10, max = 120, step = 5 },
+        { id = "adj_bars", label = "Blend length (bars)", kind = "num", def = 16, min = 4, max = 32, step = 4 },
+        { id = "adj_blendmax", label = "Blend if BPM gap under %", kind = "num", def = 5, min = 1, max = 12, step = 0.5 },
+        { id = "adj_reset", label = "Reset pitch after blend", kind = "toggle", def = true },
+        { id = "adj_loop", label = "Loop setlist", kind = "toggle", def = true },
+        { act = "skip", label = "SKIP / MIX NOW" },
+    } },
+    { name = "MIXING", items = {
+        { id = "adj_style2", label = "Transition style", kind = "combo", def = 0, opts = { "Smart", "Mix it up", "Filter sweeps", "Echo outs", "Bass swap" } },
+        { id = "adj_mixout2", label = "Mix out", kind = "combo", def = 0, opts = { "On the drops", "At the outro", "After last drop", "Time limit" } },
+        { id = "adj_minplay", label = "Drops: play at least (s)", kind = "num", def = 60, min = 20, max = 180, step = 10 },
+        { id = "adj_maxplay", label = "Time limit per song (s)", kind = "num", def = 90, min = 45, max = 240, step = 15 },
+        { id = "adj_wave", label = "Read the waveform", kind = "toggle", def = true },
+        { id = "adj_dropstart", label = "Hard cuts start at the drop", kind = "toggle", def = true },
+        { id = "adj_knobs", label = "Use mixer knobs", kind = "toggle", def = true },
+        { id = "adj_crazy", label = "Crazy mode (tricks)", kind = "toggle", def = true },
+        { id = "adj_trickbars", label = "Trick every (bars)", kind = "num", def = 32, min = 8, max = 64, step = 8 },
+    } },
+    { name = "RAVE FX", items = {
+        { id = "adj_loud", label = "LOUD on start", kind = "toggle", def = true },
+        { id = "adj_hype", label = "Hype level", kind = "num", def = 2, min = 0, max = 3, step = 1 },
+        { id = "adj_horn", label = "Air horn on drops", kind = "toggle", def = true },
+        { id = "adj_pyro", label = "Fire + CO2 on drops", kind = "toggle", def = true },
+        { id = "adj_overlay", label = "Status text at the top", kind = "toggle", def = true },
+        { act = "loud", label = "MAKE IT LOUD NOW" },
+        { act = "drop", label = "FIRE A DROP NOW" },
+    } },
+    { name = "SETUP", items = {
+        { id = "adj_autoyoff", label = "Auto click offset", kind = "toggle", def = true },
+        { id = "adj_yoff2", label = "Manual click offset (px)", kind = "num", def = 24, min = -80, max = 80, step = 2 },
+        { act = "calib", label = "RE-CALIBRATE MOUSE" },
+        { act = "selftest", label = "SELF-TEST" },
+        { act = "testclick", label = "TEST CLICK" },
+        { act = "aim", label = "AIM TEST" },
+        { act = "knobtest", label = "KNOB TEST" },
+    } },
 }
 
-local RED = Color3.fromRGB(225, 20, 45)
-local DARKRED = Color3.fromRGB(95, 8, 18)
-local BLACK = Color3.fromRGB(8, 8, 10)
-local WHITE = Color3.fromRGB(235, 235, 235)
-local GRAY = Color3.fromRGB(120, 120, 128)
+-- colours
+local C = {
+    red = Color3.fromRGB(230, 25, 50), redHi = Color3.fromRGB(255, 70, 90), redDim = Color3.fromRGB(110, 10, 25),
+    bg = Color3.fromRGB(11, 11, 13), panel = Color3.fromRGB(17, 17, 20), side = Color3.fromRGB(14, 14, 17),
+    row = Color3.fromRGB(24, 24, 28), rowHi = Color3.fromRGB(34, 20, 24), track = Color3.fromRGB(45, 45, 52),
+    white = Color3.fromRGB(240, 240, 242), gray = Color3.fromRGB(130, 130, 140), dark = Color3.fromRGB(6, 6, 8),
+}
 
-local MX, MY, MW, ROWH, VIS = 28, 150, 360, 22, 18
-local M = { open = true, sel = 2, top = 1, rows = {} }
-
-local function sq(color, filled, tr)
-    local o = Drawing.new("Square"); o.Color = color; o.Filled = filled; o.Thickness = 1
-    pcall(function() o.Transparency = tr or 1 end); o.Visible = false; return o
+------------------------------------------------------------------------------------------
+-- MOUSE: Matcha's mouse reading is in a different space than its drawing, so we measure
+-- the mapping once (moves your mouse to two spots for about a second).
+------------------------------------------------------------------------------------------
+local MS = { sx = 1, sy = 1, ox = 0, oy = 0, ok = false }
+local function rawMouse()
+    local ok, x, y = pcall(function() local m = LP:GetMouse(); return m.X, m.Y end)
+    if ok and type(x) == "number" and type(y) == "number" then return x, y end
 end
-local function tx(size, color, center)
-    local o = Drawing.new("Text"); o.Size = size; o.Color = color; o.Outline = true; o.Center = center or false
-    o.Visible = false; return o
-end
-
-local menuOk = pcall(function()
-    M.bg = sq(BLACK, true, 0.92)
-    M.border = sq(RED, false, 1)
-    M.head = sq(RED, true, 1)
-    M.title = tx(20, BLACK, false)
-    M.sub = tx(13, BLACK, false)
-    M.selbar = sq(DARKRED, true, 0.95)
-    M.selmark = sq(RED, true, 1)
-    M.scroll = sq(RED, true, 1)
-    M.foot = sq(DARKRED, true, 0.95)
-    M.status = tx(13, WHITE, false)
-    M.hint = tx(12, GRAY, false)
-    for i = 1, VIS do M.rows[i] = { l = tx(15, WHITE, false), v = tx(15, RED, false) } end
-end)
-if not menuOk then log("Couldn't draw the Jbezol menu (Drawing not available) - use the hotkeys") end
-
-local function itemValue(it)
-    local v = V(it.id, it.def)
-    if it.kind == "toggle" then return v and "ON" or "OFF", v and RED or GRAY end
-    if it.kind == "combo" then return "< " .. tostring(it.opts[(v or 0) + 1] or "?") .. " >", RED end
-    if it.kind == "num" then
-        local sv = (it.step < 1) and ("%.1f"):format(v) or tostring(math.floor(v + 0.5))
-        return "< " .. sv .. " >", RED
+local function calibrateMouse()
+    local pts, got = { { 420, 380 }, { 900, 660 } }, {}
+    for i, pt in ipairs(pts) do
+        mousemoveabs(pt[1], pt[2]); task.wait(0.5)
+        local x, y = rawMouse()
+        if not x then log("Mouse calibration: Matcha gave no mouse position"); return false end
+        got[i] = { x, y }
     end
-    return "", RED
+    local dx, dy = got[2][1] - got[1][1], got[2][2] - got[1][2]
+    if math.abs(dx) < 40 or math.abs(dy) < 40 then log("Mouse calibration: readings didn't change"); return false end
+    MS.sx = (pts[2][1] - pts[1][1]) / dx; MS.sy = (pts[2][2] - pts[1][2]) / dy
+    MS.ox = pts[1][1] - got[1][1] * MS.sx; MS.oy = pts[1][2] - got[1][2] * MS.sy
+    MS.ok = true
+    log(("Mouse calibrated: scale %.2f x %.2f, offset %d, %d"):format(MS.sx, MS.sy, MS.ox, MS.oy))
+    return true
+end
+-- mouse in drawing space (mousemoveabs space minus the window title bar)
+local function mouseXY()
+    local x, y = rawMouse()
+    if not x then return nil end
+    return x * MS.sx + MS.ox, y * MS.sy + MS.oy - yoff()
 end
 
-local function renderMenu()
-    if not menuOk then return end
-    local show = M.open
-    local hdrH, footH = 44, 40
-    local bodyH = VIS * ROWH + 8
-    local H = hdrH + bodyH + footH
-    M.bg.Position = Vector2.new(MX, MY); M.bg.Size = Vector2.new(MW, H); M.bg.Visible = show
-    M.border.Position = Vector2.new(MX, MY); M.border.Size = Vector2.new(MW, H); M.border.Visible = show
-    M.head.Position = Vector2.new(MX, MY); M.head.Size = Vector2.new(MW, hdrH); M.head.Visible = show
-    M.title.Position = Vector2.new(MX + 12, MY + 4); M.title.Text = "JBEZOL AUTO-DJ"; M.title.Visible = show
-    M.sub.Position = Vector2.new(MX + 12, MY + 26)
-    M.sub.Text = (S.running and "RUNNING" or "STOPPED") .. "   |   INSERT hide   F6 start/stop   END panic"
-    M.sub.Visible = show
-    -- keep the selection on screen
-    if M.sel < M.top then M.top = M.sel end
-    if M.sel > M.top + VIS - 1 then M.top = M.sel - VIS + 1 end
-    if M.top > 1 and ITEMS[M.top - 1] and ITEMS[M.top - 1].sec and M.sel == M.top then M.top = M.top - 1 end
-    local y0 = MY + hdrH + 4
-    for i = 1, VIS do
-        local it, row = ITEMS[M.top + i - 1], M.rows[i]
-        local y = y0 + (i - 1) * ROWH
-        if it and show then
-            row.l.Position = Vector2.new(MX + 16, y + 3)
-            row.v.Position = Vector2.new(MX + MW - 150, y + 3)
-            if it.sec then
-                row.l.Text = "// " .. it.sec; row.l.Color = RED; row.v.Text = ""
-            elseif it.act then
-                row.l.Text = "> " .. it.label; row.l.Color = WHITE; row.v.Text = ""
-            else
-                row.l.Text = it.label; row.l.Color = WHITE
-                local vt, vc = itemValue(it); row.v.Text = vt; row.v.Color = vc
+------------------------------------------------------------------------------------------
+-- DRAWING HELPERS (everything is pooled; alpha multiplies for the open/close animation)
+------------------------------------------------------------------------------------------
+local W = { x = 60, y = 110, w = 580, h = 420, page = 1, open = true, anim = 0, drawn = {}, hits = {} }
+local POOL_SQ, POOL_TX = {}, {}
+local sqUsed, txUsed = 0, 0
+local ALPHA = 1
+
+local function getSq()
+    sqUsed = sqUsed + 1
+    local o = POOL_SQ[sqUsed]
+    if not o then o = Drawing.new("Square"); o.Thickness = 1; POOL_SQ[sqUsed] = o end
+    return o
+end
+local function getTx()
+    txUsed = txUsed + 1
+    local o = POOL_TX[txUsed]
+    if not o then o = Drawing.new("Text"); o.Outline = false; POOL_TX[txUsed] = o end
+    return o
+end
+local function box(x, y, w, h, color, filled, a)
+    local o = getSq()
+    o.Position = Vector2.new(x, y); o.Size = Vector2.new(w, h); o.Color = color; o.Filled = filled ~= false
+    pcall(function() o.Transparency = (a or 1) * ALPHA end)
+    o.Visible = ALPHA > 0.02
+    return o
+end
+local function text(str, x, y, size, color, center, outline)
+    local o = getTx()
+    o.Text = str; o.Position = Vector2.new(x, y); o.Size = size; o.Color = color; o.Center = center or false
+    o.Outline = outline or false
+    pcall(function() o.Transparency = ALPHA end)
+    o.Visible = ALPHA > 0.02
+    return o
+end
+local function hit(x, y, w, h, fn, drag) W.hits[#W.hits + 1] = { x = x, y = y, w = w, h = h, fn = fn, drag = drag } end
+local function inside(mx, my, r) return mx and mx >= r.x and mx <= r.x + r.w and my >= r.y and my <= r.y + r.h end
+
+local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
+local function setNum(it, v)
+    v = clamp(v, it.min, it.max)
+    v = it.min + math.floor((v - it.min) / it.step + 0.5) * it.step
+    CFG[it.id] = v
+end
+
+local ACTIONS
+local anims = {} -- per-toggle knob slide
+local MOUSE = { x = nil, y = nil }
+
+local function hovered(x, y, w, h) return inside(MOUSE.x, MOUSE.y, { x = x, y = y, w = w, h = h }) end
+
+------------------------------------------------------------------------------------------
+-- RENDER
+------------------------------------------------------------------------------------------
+local function render()
+    sqUsed, txUsed = 0, 0
+    W.hits = {}
+    local t = clock()
+    ALPHA = W.anim
+    local slide = (1 - W.anim) * 26
+    local X, Y, WW, HH = W.x, W.y + slide, W.w, W.h
+
+    if ALPHA > 0.02 then
+        -- shadow + body
+        box(X + 7, Y + 9, WW, HH, C.dark, true, 0.55)
+        box(X, Y, WW, HH, C.bg, true, 0.97)
+        box(X, Y, WW, HH, C.redDim, false, 1)
+        -- header
+        box(X, Y, WW, 46, C.panel, true, 1)
+        box(X, Y + 46, WW, 2, C.red, true, 1)
+        box(X, Y, 4, 46, C.red, true, 1)
+        text("JBEZOL", X + 18, Y + 9, 24, C.red, false, true)
+        text("AUTO-DJ", X + 112, Y + 9, 24, C.white, false, true)
+        -- running dot (pulses while running)
+        local pulse = S.running and (0.55 + 0.45 * math.sin(t * 6)) or 1
+        box(X + 222, Y + 19, 9, 9, S.running and C.red or C.gray, true, pulse)
+        text(S.running and "LIVE" or "OFF", X + 237, Y + 15, 14, S.running and C.redHi or C.gray)
+        -- close / minimise
+        local cx = X + WW - 34
+        local hc = hovered(cx, Y + 9, 26, 26)
+        box(cx, Y + 9, 26, 26, hc and C.red or C.row, true, 1)
+        text("X", cx + 13, Y + 13, 16, C.white, true)
+        hit(cx, Y + 9, 26, 26, function() W.open = false; saveCfg() end)
+        -- drag the window by the header
+        hit(X, Y, WW - 40, 46, nil, function(mx, my, first)
+            if first then W.dx, W.dy = mx - W.x, my - W.y end
+            W.x, W.y = mx - W.dx, my - W.dy
+        end)
+
+        -- sidebar
+        box(X, Y + 48, 140, HH - 48 - 32, C.side, true, 1)
+        for i, pg in ipairs(PAGES) do
+            local ty = Y + 62 + (i - 1) * 42
+            local active = (W.page == i)
+            local hv = hovered(X + 8, ty, 124, 34)
+            if active then
+                box(X + 8, ty, 124, 34, C.rowHi, true, 1)
+                box(X + 8, ty, 3, 34, C.red, true, 1)
+            elseif hv then
+                box(X + 8, ty, 124, 34, C.row, true, 1)
             end
-            row.l.Visible = true; row.v.Visible = true
-            if M.top + i - 1 == M.sel then
-                M.selbar.Position = Vector2.new(MX + 4, y); M.selbar.Size = Vector2.new(MW - 8, ROWH - 2)
-                M.selmark.Position = Vector2.new(MX + 4, y); M.selmark.Size = Vector2.new(3, ROWH - 2)
-            end
-        else
-            row.l.Visible = false; row.v.Visible = false
+            text(pg.name, X + 22, ty + 9, 16, active and C.white or (hv and C.white or C.gray))
+            hit(X + 8, ty, 124, 34, function() W.page = i end)
         end
+        -- big START / STOP
+        local by = Y + HH - 32 - 52
+        local hb = hovered(X + 10, by, 120, 40)
+        if S.running then
+            box(X + 10, by, 120, 40, hb and C.redDim or C.panel, true, 1)
+            box(X + 10, by, 120, 40, C.red, false, 1)
+            text("STOP", X + 70, by + 11, 18, C.redHi, true)
+        else
+            box(X + 10, by, 120, 40, hb and C.redHi or C.red, true, 1)
+            text("START", X + 70, by + 11, 18, C.white, true)
+        end
+        hit(X + 10, by, 120, 40, function()
+            local want = not S.running
+            CFG["adj_on"] = want; S.forceOn = want
+        end)
+
+        -- content
+        local pg = PAGES[W.page]
+        local cx0, cw = X + 156, WW - 172
+        text(pg.name, cx0, Y + 60, 18, C.white, false)
+        box(cx0, Y + 82, 36, 2, C.red, true, 1)
+        for i, it in ipairs(pg.items) do
+            local ry = Y + 94 + (i - 1) * 32
+            local hv = hovered(cx0 - 6, ry, cw + 6, 28)
+            if it.act then
+                box(cx0, ry + 1, cw, 26, hv and C.redDim or C.panel, true, 1)
+                box(cx0, ry + 1, cw, 26, C.red, false, 1)
+                text(it.label, cx0 + cw / 2, ry + 6, 14, hv and C.white or C.redHi, true)
+                hit(cx0, ry + 1, cw, 26, function() ACTIONS(it.act) end)
+            else
+                if hv then box(cx0 - 6, ry, cw + 6, 28, C.row, true, 1) end
+                text(it.label, cx0, ry + 6, 15, C.white)
+                local v = V(it.id, it.def)
+                local rx = cx0 + cw - 180
+                if it.kind == "toggle" then
+                    local a = anims[it.id] or (v and 1 or 0)
+                    a = a + ((v and 1 or 0) - a) * 0.35; anims[it.id] = a
+                    local tx0 = cx0 + cw - 50
+                    box(tx0, ry + 6, 44, 18, v and C.red or C.track, true, 1)
+                    box(tx0 + 3 + a * 26, ry + 8, 14, 14, C.white, true, 1)
+                    hit(cx0 - 6, ry, cw + 6, 28, function() CFG[it.id] = not v; saveCfg() end)
+                elseif it.kind == "combo" then
+                    local name = tostring(it.opts[(v or 0) + 1] or "?")
+                    local hl = hovered(rx, ry + 3, 24, 22)
+                    local hr = hovered(rx + 156, ry + 3, 24, 22)
+                    box(rx, ry + 3, 180, 22, C.panel, true, 1)
+                    text("<", rx + 12, ry + 5, 16, hl and C.redHi or C.red, true)
+                    text(name, rx + 90, ry + 6, 14, C.white, true)
+                    text(">", rx + 168, ry + 5, 16, hr and C.redHi or C.red, true)
+                    hit(rx, ry + 3, 90, 22, function() CFG[it.id] = ((v or 0) - 1) % #it.opts; saveCfg() end)
+                    hit(rx + 90, ry + 3, 90, 22, function() CFG[it.id] = ((v or 0) + 1) % #it.opts; saveCfg() end)
+                elseif it.kind == "num" then
+                    local sx0, sw = rx, 132
+                    local f = (v - it.min) / (it.max - it.min)
+                    box(sx0, ry + 12, sw, 5, C.track, true, 1)
+                    box(sx0, ry + 12, sw * f, 5, C.red, true, 1)
+                    box(sx0 + sw * f - 5, ry + 8, 10, 13, hv and C.redHi or C.white, true, 1)
+                    local sv = (it.step < 1) and ("%.1f"):format(v) or tostring(math.floor(v + 0.5))
+                    text(sv, rx + 172, ry + 6, 15, C.redHi, true)
+                    hit(sx0 - 6, ry, sw + 12, 28, nil, function(mx)
+                        setNum(it, it.min + clamp((mx - sx0) / sw, 0, 1) * (it.max - it.min))
+                    end)
+                end
+            end
+        end
+
+        -- status bar
+        local sy = Y + HH - 30
+        box(X, sy, WW, 30, C.panel, true, 1)
+        box(X, sy, WW, 1, C.redDim, true, 1)
+        local st = tostring(S.status or "")
+        if #st > 70 then st = st:sub(1, 68) .. ".." end
+        text(st, X + 12, sy + 8, 13, C.white)
+        text("v6.2  |  INSERT", X + WW - 12 - 100, sy + 8, 12, C.gray)
     end
-    M.selbar.Visible = show; M.selmark.Visible = show
-    -- scrollbar
-    local frac = (M.top - 1) / math.max(1, #ITEMS - VIS)
-    local barH = bodyH * VIS / #ITEMS
-    M.scroll.Position = Vector2.new(MX + MW - 5, y0 + (bodyH - barH) * frac)
-    M.scroll.Size = Vector2.new(3, barH); M.scroll.Visible = show
-    -- footer: live status
-    local fy = MY + hdrH + bodyH
-    M.foot.Position = Vector2.new(MX + 4, fy); M.foot.Size = Vector2.new(MW - 8, footH - 4); M.foot.Visible = show
-    local st = tostring(S.status or "")
-    if #st > 52 then st = st:sub(1, 50) .. ".." end
-    M.status.Position = Vector2.new(MX + 10, fy + 3); M.status.Text = st; M.status.Visible = show
-    M.hint.Position = Vector2.new(MX + 10, fy + 20)
-    M.hint.Text = "UP/DOWN move   LEFT/RIGHT change   ENTER select"
-    M.hint.Visible = show
-end
 
-local function moveSel(dir)
-    local i = M.sel
-    for _ = 1, #ITEMS do
-        i = i + dir
-        if i < 1 then i = #ITEMS elseif i > #ITEMS then i = 1 end
-        if not ITEMS[i].sec then M.sel = i; return end
+    -- small "JBEZOL" pill when the window is closed
+    if not W.open and W.anim < 0.5 then
+        ALPHA = 1
+        local px, py = 14, 180
+        local hp = hovered(px, py, 92, 28)
+        box(px, py, 92, 28, hp and C.redDim or C.bg, true, 0.95)
+        box(px, py, 92, 28, C.red, false, 1)
+        box(px, py, 4, 28, C.red, true, 1)
+        text("JBEZOL", px + 50, py + 6, 15, C.redHi, true)
+        hit(px, py, 92, 28, function() W.open = true end)
     end
+
+    -- hide unused pool objects
+    for i = sqUsed + 1, #POOL_SQ do POOL_SQ[i].Visible = false end
+    for i = txUsed + 1, #POOL_TX do POOL_TX[i].Visible = false end
 end
 
-local function changeItem(it, dir)
-    if not it or it.sec or it.act then return end
-    local v = V(it.id, it.def)
-    if it.kind == "toggle" then CFG[it.id] = not v
-    elseif it.kind == "combo" then CFG[it.id] = ((v or 0) + dir) % #it.opts
-    elseif it.kind == "num" then CFG[it.id] = math.max(it.min, math.min(it.max, v + dir * it.step)) end
-    if it.id ~= "adj_on" then saveCfg() end
-end
-
-local function runAction(a)
+ACTIONS = function(a)
     if a == "skip" then
-        if S.running then S.skip = true; S.status = "Skip queued" else S.status = "Auto DJ isn't running (F6)" end
+        if S.running then S.skip = true; S.status = "Skip queued" else S.status = "Press START first" end
     elseif a == "loud" then task.spawn(function() pcall(makeLoud) end)
     elseif a == "drop" then task.spawn(function() pcall(dropFx, 60 / ((S.liveTrack and S.liveTrack.bpm) or 160)) end)
+    elseif a == "calib" then task.spawn(function() S.status = "Calibrating mouse - hands off for a second"; S.status = calibrateMouse() and "Mouse calibrated" or "Mouse calibration failed" end)
     elseif a == "selftest" then runTest("Self-test", selfTest, false)
     elseif a == "testclick" then runTest("Test click", testClick, true)
     elseif a == "aim" then runTest("Aim test", aimTest, true)
     elseif a == "knobtest" then runTest("Knob test", knobTest, true) end
 end
 
-local function activate()
-    local it = ITEMS[M.sel]
-    if not it then return end
-    if it.act then runAction(it.act)
-    elseif it.kind == "toggle" or it.kind == "combo" then changeItem(it, 1) end
-end
+------------------------------------------------------------------------------------------
+-- LOOP: animation + mouse + INSERT / RIGHT SHIFT toggle
+------------------------------------------------------------------------------------------
+local menuOk = pcall(function() local o = Drawing.new("Square"); o.Visible = false; POOL_SQ[1] = o end)
+if not menuOk then log("Couldn't draw the Jbezol window (Drawing not available) - use the hotkeys") end
 
--- keyboard: edge-triggered, with hold-to-repeat for arrows
 task.spawn(function()
-    local KEYS = { INS = 0x2D, RSHIFT = 0xA1, UP = 0x26, DOWN = 0x28, LEFT = 0x25, RIGHT = 0x27, ENTER = 0x0D }
-    local was, heldSince, lastRep = {}, {}, {}
+    if not menuOk then return end
+    S.status = "Calibrating mouse - hands off for a second"
+    if not calibrateMouse() then S.status = "Mouse calibration failed - tell Claude" end
+    S.status = S.running and S.status or "Ready - press START"
+    local wasDown, active, wasKey = false, nil, false
     while alive() do
-        local now = clock()
-        for name, vk in pairs(KEYS) do
-            local down = iskeypressed(vk)
-            local fire = false
-            if down and not was[name] then fire = true; heldSince[name] = now; lastRep[name] = now
-            elseif down and (name == "UP" or name == "DOWN" or name == "LEFT" or name == "RIGHT")
-                and now - (heldSince[name] or now) > 0.35 and now - (lastRep[name] or 0) > 0.07 then
-                fire = true; lastRep[name] = now
-            end
-            was[name] = down
-            if fire then
-                if name == "INS" or name == "RSHIFT" then M.open = not M.open; saveCfg()
-                elseif M.open then
-                    if name == "UP" then moveSel(-1)
-                    elseif name == "DOWN" then moveSel(1)
-                    elseif name == "LEFT" then changeItem(ITEMS[M.sel], -1)
-                    elseif name == "RIGHT" then changeItem(ITEMS[M.sel], 1)
-                    elseif name == "ENTER" then activate() end
+        -- open/close animation (ease out)
+        local target = W.open and 1 or 0
+        W.anim = W.anim + (target - W.anim) * 0.22
+        if math.abs(target - W.anim) < 0.01 then W.anim = target end
+
+        MOUSE.x, MOUSE.y = mouseXY()
+        local down = false
+        pcall(function() down = ismouse1pressed() end)
+        local ok = pcall(render)
+        if ok and MOUSE.x then
+            if down and not wasDown then
+                active = nil
+                for i = #W.hits, 1, -1 do
+                    local h = W.hits[i]
+                    if inside(MOUSE.x, MOUSE.y, h) then
+                        if h.drag then active = h; h.drag(MOUSE.x, MOUSE.y, true)
+                        elseif h.fn then h.fn() end
+                        break
+                    end
                 end
+            elseif down and active and active.drag then
+                active.drag(MOUSE.x, MOUSE.y, false)
+            elseif not down and wasDown and active then
+                active = nil; saveCfg()
             end
         end
-        pcall(renderMenu)
-        task.wait(0.03)
+        wasDown = down
+
+        local key = iskeypressed(0x2D) or iskeypressed(0xA1) -- INSERT / RIGHT SHIFT
+        if key and not wasKey then W.open = not W.open; saveCfg() end
+        wasKey = key
+        task.wait(0.016)
     end
-    -- a newer copy started: clean up our drawings
-    pcall(function()
-        for _, k in ipairs({ "bg", "border", "head", "title", "sub", "selbar", "selmark", "scroll", "foot", "status", "hint" }) do
-            if M[k] then M[k]:Remove() end
-        end
-        for _, r in ipairs(M.rows) do r.l:Remove(); r.v:Remove() end
-    end)
+    for _, o in ipairs(POOL_SQ) do pcall(function() o:Remove() end) end
+    for _, o in ipairs(POOL_TX) do pcall(function() o:Remove() end) end
     pcall(function() overlay:Remove() end)
 end)
 
-log("Loaded. Menu: INSERT or RIGHT SHIFT to show/hide. Get on the decks and press F6.")
+log("Loaded. Window: INSERT or RIGHT SHIFT to show/hide. Get on the decks and press START (or F6).")
