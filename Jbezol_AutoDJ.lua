@@ -1,5 +1,5 @@
 --[[
-    JBEZOL AUTO-DJ  v5.2  -  for Matcha (Lua VM)  -  THE RAVE DJ console
+    JBEZOL AUTO-DJ  v6.0  -  for Matcha (Lua VM)  -  THE RAVE DJ console
     Built from the real DJConsole layout. Buttons are found by POSITION (Matcha can't read
     their text), the deck times / titles / track list are read directly.
 
@@ -7,7 +7,7 @@
     F7 = aim test   F8 = test click   F4 = self-test
 ]]
 
-print("[Auto-DJ] v5.2 loading...")
+print("[Auto-DJ] v6.0 loading...")
 pcall(function() setrobloxinput(true) end)
 
 ------------------------------------------------------------------------------------------
@@ -80,7 +80,8 @@ local S = {
 }
 local PLAY = { A = {}, B = {} } -- elapsed-time tracking per deck
 
-local function V(id, d) local ok, v = pcall(function() return UI.GetValue(id) end); if ok and v ~= nil then return v end; return d end
+local CFG = {} -- all settings (edited by the Jbezol menu, saved to jbezol_autodj.cfg)
+local function V(id, d) local v = CFG[id]; if v ~= nil then return v end; return d end
 local function log(...) print("[Auto-DJ]", ...) end
 -- click offset: windowed Roblox has a title bar (~24px), fullscreen has none. Auto-detect it from
 -- the game's viewport height vs. standard screen heights.
@@ -1082,7 +1083,7 @@ end
 local function stopDJ(msg)
     S.status = msg; log(msg)
     S.running = false; S.forceOn = false
-    pcall(function() UI.SetValue("adj_on", false) end)
+    CFG["adj_on"] = false
 end
 
 ------------------------------------------------------------------------------------------
@@ -1533,7 +1534,7 @@ end
 
 local function countdown(label)
     for i = 3, 1, -1 do
-        S.status = label .. " in " .. i .. "... close the Matcha menu!"
+        S.status = label .. " in " .. i .. "..."
         log(S.status)
         task.wait(1)
     end
@@ -1624,7 +1625,7 @@ task.spawn(function()
             S.abort = true
             pcall(mouse1release)
             S.running = false; S.forceOn = false
-            pcall(function() UI.SetValue("adj_on", false) end)
+            CFG["adj_on"] = false
             S.status = "PANIC STOP (END) - everything stopped"
             log(S.status)
             task.wait(1.5)
@@ -1638,14 +1639,14 @@ end)
 
 S.loadT = clock()
 S.prevOn = true -- treat the saved toggle as "already on" so it can't auto-start
-pcall(function() UI.SetValue("adj_on", false) end)
+CFG["adj_on"] = false
 
 task.spawn(function()
     while true do
         local f6 = iskeypressed(VK.F6)
         if f6 and not S.f6 then
             local want = not (S.running)
-            pcall(function() UI.SetValue("adj_on", want) end)
+            CFG["adj_on"] = want
             S.forceOn = want
             log("F6 -> " .. (want and "ON" or "OFF"))
         end
@@ -1676,7 +1677,7 @@ task.spawn(function()
         local rising = on and not S.prevOn
         S.prevOn = on
         if clock() - S.loadT < 1.5 then
-            if on and S.forceOn == nil then pcall(function() UI.SetValue("adj_on", false) end) end
+            if on and S.forceOn == nil then CFG["adj_on"] = false end
             rising = false
         end
         if rising and not S.running then
@@ -1701,73 +1702,250 @@ task.spawn(function()
     end
 end)
 
-UI.AddTab("Jbezol Auto-DJ", function(tab)
-    local ok, err = pcall(function()
-        local m = tab:Section("Auto DJ", "Left")
-        m:Toggle("adj_on", "Auto DJ running", false)
-        m:Text("F6 = start/stop   F10 = skip   END = panic")
-        m:Combo("adj_lib", "Songs from", { "My favorites (29)", "Whole library (all songs)" }, 0)
-        m:Combo("adj_set2", "Setlist", { "Smart (picks the best next song)", "Build-up ramp", "Build-up (shuffled)", "Peak time 160+", "Uptempo 200+" }, 0)
-        m:SliderInt("adj_setmins", "Smart: build energy over (min)", 10, 120, 45)
-        m:SliderInt("adj_bars", "Blend length (bars)", 4, 32, 16)
-        m:SliderFloat("adj_blendmax", "Blend if BPM gap under (%)", 1, 12, 5, "%.1f")
-        m:Toggle("adj_reset", "Reset pitch after blend", true)
-        m:Toggle("adj_loop", "Loop setlist", true)
-        m:Button("Skip / mix now (F10)", function()
-            task.spawn(function()
-                for i = 2, 1, -1 do S.status = "Skipping in " .. i .. "... close the Matcha menu!"; task.wait(1) end
-                S.skip = true
-            end)
-        end)
-        m:Spacing()
-        m:Text(S.status)
-
-        local k = tab:Section("Knobs & Transitions", "Left")
-        k:Toggle("adj_knobs", "Use mixer knobs (EQ/filter/echo/reverb)", true)
-        k:Combo("adj_style2", "Transition style", { "Smart (reads BPM + waveform)", "Mix it up (random)", "Filter sweeps", "Echo outs", "Bass swap only" }, 0)
-        k:Combo("adj_mixout2", "Mix out", { "On the drops (drop-to-drop)", "At the outro (smooth)", "Right after the last drop", "After a time limit" }, 0)
-        k:SliderInt("adj_minplay", "Drop mode: play at least (sec)", 20, 180, 60)
-        k:SliderInt("adj_maxplay", "Time limit per song (sec)", 45, 240, 90)
-        k:Toggle("adj_wave", "Read the waveform (drops/outros)", true)
-        k:Toggle("adj_dropstart", "Hard cuts start the new song at its drop", true)
-        k:Toggle("adj_crazy", "Crazy mode (mid-song tricks)", true)
-        k:Tip("Filter builds, echo throws, bass cuts, underwater lowpass")
-        k:SliderInt("adj_trickbars", "Trick every (bars)", 8, 64, 32)
-        k:Button("Knob test (3s delay)", function()
-            runTest("Knob test", function()
-                local before = knobGet(knobFrame("A", "FILTER"))
-                local ok1 = knob("A", "FILTER", FILT_HP, 0.8, 3)
-                local mid = knobGet(knobFrame("A", "FILTER"))
-                task.wait(0.5)
-                local ok2 = knob("A", "FILTER", 0, 0.5, 3)
-                local after = knobGet(knobFrame("A", "FILTER"))
-                S.status = ("Knob test: filter A %s -> %s -> %s (%s)"):format(tostring(before), tostring(mid), tostring(after),
-                    (ok1 and ok2) and "WORKS" or "didn't move - tell Claude")
-                log(S.status)
-            end, true)
-        end)
-
-        local f = tab:Section("Rave FX (LOUD)", "Right")
-        f:Toggle("adj_overlay", "Show status on screen", true)
-        f:Toggle("adj_loud", "LOUD: max MASTER/faders + bass EQ on start", true)
-        f:SliderInt("adj_hype", "Hype level", 0, 3, 2)
-        f:Toggle("adj_horn", "Air horn on drops", true)
-        f:Toggle("adj_pyro", "Fire + CO2 on drops", true)
-        f:Button("Make it LOUD now", function() task.spawn(function() pcall(makeLoud) end) end)
-        f:Button("Fire a drop now", function() task.spawn(function() pcall(dropFx, 60 / ((S.liveTrack and S.liveTrack.bpm) or 160)) end) end)
-
-        local c = tab:Section("Setup", "Right")
-        c:Text("Hotkeys work with the menu CLOSED:")
-        c:Text("F7 = Aim test   F8 = Test click   F4 = Self-test")
-        c:Button("1. Self-test (prints to console)", function() runTest("Self-test", selfTest, false) end)
-        c:Button("2. Test click (3s delay)", function() runTest("Test click", testClick, true) end)
-        c:Button("3. Aim test (3s delay)", function() runTest("Aim test", aimTest, true) end)
-        c:Toggle("adj_autoaim2", "Auto-aim (experimental - leave OFF)", false)
-        c:Toggle("adj_autoyoff", "Auto click offset (windowed/fullscreen)", true)
-        c:Text("Detected offset: " .. tostring(S.autoY) .. " px (game height " .. tostring(S.viewY) .. ")")
-        c:SliderInt("adj_yoff2", "Manual click offset (if auto is off)", -80, 80, 24)
+------------------------------------------------------------------------------------------
+-- JBEZOL MENU (red + black, drawn over Roblox - the game stays clickable)
+-- INSERT or RIGHT SHIFT = show/hide   UP/DOWN = move   LEFT/RIGHT = change   ENTER = toggle / run
+------------------------------------------------------------------------------------------
+local CFG_FILE = "jbezol_autodj.cfg"
+local function saveCfg()
+    pcall(function()
+        local t = {}
+        for k, v in pairs(CFG) do if k ~= "adj_on" then t[#t + 1] = k .. "=" .. tostring(v) end end
+        writefile(CFG_FILE, table.concat(t, "\n"))
     end)
-    if not ok and not S.uiErr then S.uiErr = true; print("[Auto-DJ] MENU ERROR: " .. tostring(err)) end
+end
+local function loadCfg()
+    pcall(function()
+        if not isfile(CFG_FILE) then return end
+        for line in readfile(CFG_FILE):gmatch("[^\n]+") do
+            local k, v = line:match("^([%w_]+)=(.*)$")
+            if k and k ~= "adj_on" then
+                if v == "true" then CFG[k] = true elseif v == "false" then CFG[k] = false else CFG[k] = tonumber(v) or v end
+            end
+        end
+    end)
+end
+loadCfg()
+CFG.adj_on = false
+
+local function knobTest()
+    local before = knobGet(knobFrame("A", "FILTER"))
+    local ok1 = knob("A", "FILTER", FILT_HP, 0.8, 3)
+    local mid = knobGet(knobFrame("A", "FILTER"))
+    task.wait(0.5)
+    local ok2 = knob("A", "FILTER", 0, 0.5, 3)
+    local after = knobGet(knobFrame("A", "FILTER"))
+    S.status = ("Knob test: filter A %s -> %s -> %s (%s)"):format(tostring(before), tostring(mid), tostring(after),
+        (ok1 and ok2) and "WORKS" or "didn't move - tell Claude")
+    log(S.status)
+end
+
+local ITEMS = {
+    { sec = "AUTO DJ" },
+    { id = "adj_on", label = "Auto DJ running", kind = "toggle", def = false },
+    { id = "adj_lib", label = "Songs from", kind = "combo", def = 0, opts = { "My favorites", "Whole library" } },
+    { id = "adj_set2", label = "Setlist", kind = "combo", def = 0, opts = { "Smart", "Build-up", "Build-up shuffled", "Peak 160+", "Uptempo 200+" } },
+    { id = "adj_setmins", label = "Smart energy build (min)", kind = "num", def = 45, min = 10, max = 120, step = 5 },
+    { id = "adj_bars", label = "Blend length (bars)", kind = "num", def = 16, min = 4, max = 32, step = 4 },
+    { id = "adj_blendmax", label = "Blend if BPM gap under %", kind = "num", def = 5, min = 1, max = 12, step = 0.5 },
+    { id = "adj_reset", label = "Reset pitch after blend", kind = "toggle", def = true },
+    { id = "adj_loop", label = "Loop setlist", kind = "toggle", def = true },
+    { act = "skip", label = "SKIP / MIX NOW  (F10)" },
+    { sec = "MIXING" },
+    { id = "adj_style2", label = "Transition style", kind = "combo", def = 0, opts = { "Smart", "Mix it up", "Filter sweeps", "Echo outs", "Bass swap" } },
+    { id = "adj_mixout2", label = "Mix out", kind = "combo", def = 0, opts = { "On the drops", "At the outro", "After last drop", "Time limit" } },
+    { id = "adj_minplay", label = "Drops: play at least (s)", kind = "num", def = 60, min = 20, max = 180, step = 10 },
+    { id = "adj_maxplay", label = "Time limit per song (s)", kind = "num", def = 90, min = 45, max = 240, step = 15 },
+    { id = "adj_wave", label = "Read the waveform", kind = "toggle", def = true },
+    { id = "adj_dropstart", label = "Hard cuts start at the drop", kind = "toggle", def = true },
+    { id = "adj_knobs", label = "Use mixer knobs", kind = "toggle", def = true },
+    { id = "adj_crazy", label = "Crazy mode (tricks)", kind = "toggle", def = true },
+    { id = "adj_trickbars", label = "Trick every (bars)", kind = "num", def = 32, min = 8, max = 64, step = 8 },
+    { sec = "RAVE FX" },
+    { id = "adj_loud", label = "LOUD on start", kind = "toggle", def = true },
+    { id = "adj_hype", label = "Hype level", kind = "num", def = 2, min = 0, max = 3, step = 1 },
+    { id = "adj_horn", label = "Air horn on drops", kind = "toggle", def = true },
+    { id = "adj_pyro", label = "Fire + CO2 on drops", kind = "toggle", def = true },
+    { id = "adj_overlay", label = "Status text at the top", kind = "toggle", def = true },
+    { act = "loud", label = "MAKE IT LOUD NOW" },
+    { act = "drop", label = "FIRE A DROP NOW" },
+    { sec = "SETUP" },
+    { id = "adj_autoyoff", label = "Auto click offset", kind = "toggle", def = true },
+    { id = "adj_yoff2", label = "Manual click offset (px)", kind = "num", def = 24, min = -80, max = 80, step = 2 },
+    { act = "selftest", label = "SELF-TEST  (F4)" },
+    { act = "testclick", label = "TEST CLICK  (F8)" },
+    { act = "aim", label = "AIM TEST  (F7)" },
+    { act = "knobtest", label = "KNOB TEST" },
+}
+
+local RED = Color3.fromRGB(225, 20, 45)
+local DARKRED = Color3.fromRGB(95, 8, 18)
+local BLACK = Color3.fromRGB(8, 8, 10)
+local WHITE = Color3.fromRGB(235, 235, 235)
+local GRAY = Color3.fromRGB(120, 120, 128)
+
+local MX, MY, MW, ROWH, VIS = 28, 150, 360, 22, 18
+local M = { open = true, sel = 2, top = 1, rows = {} }
+
+local function sq(color, filled, tr)
+    local o = Drawing.new("Square"); o.Color = color; o.Filled = filled; o.Thickness = 1
+    pcall(function() o.Transparency = tr or 1 end); o.Visible = false; return o
+end
+local function tx(size, color, center)
+    local o = Drawing.new("Text"); o.Size = size; o.Color = color; o.Outline = true; o.Center = center or false
+    o.Visible = false; return o
+end
+
+local menuOk = pcall(function()
+    M.bg = sq(BLACK, true, 0.92)
+    M.border = sq(RED, false, 1)
+    M.head = sq(RED, true, 1)
+    M.title = tx(20, BLACK, false)
+    M.sub = tx(13, BLACK, false)
+    M.selbar = sq(DARKRED, true, 0.95)
+    M.selmark = sq(RED, true, 1)
+    M.scroll = sq(RED, true, 1)
+    M.foot = sq(DARKRED, true, 0.95)
+    M.status = tx(13, WHITE, false)
+    M.hint = tx(12, GRAY, false)
+    for i = 1, VIS do M.rows[i] = { l = tx(15, WHITE, false), v = tx(15, RED, false) } end
+end)
+if not menuOk then log("Couldn't draw the Jbezol menu (Drawing not available) - use the hotkeys") end
+
+local function itemValue(it)
+    local v = V(it.id, it.def)
+    if it.kind == "toggle" then return v and "ON" or "OFF", v and RED or GRAY end
+    if it.kind == "combo" then return "< " .. tostring(it.opts[(v or 0) + 1] or "?") .. " >", RED end
+    if it.kind == "num" then
+        local sv = (it.step < 1) and ("%.1f"):format(v) or tostring(math.floor(v + 0.5))
+        return "< " .. sv .. " >", RED
+    end
+    return "", RED
+end
+
+local function renderMenu()
+    if not menuOk then return end
+    local show = M.open
+    local hdrH, footH = 44, 40
+    local bodyH = VIS * ROWH + 8
+    local H = hdrH + bodyH + footH
+    M.bg.Position = Vector2.new(MX, MY); M.bg.Size = Vector2.new(MW, H); M.bg.Visible = show
+    M.border.Position = Vector2.new(MX, MY); M.border.Size = Vector2.new(MW, H); M.border.Visible = show
+    M.head.Position = Vector2.new(MX, MY); M.head.Size = Vector2.new(MW, hdrH); M.head.Visible = show
+    M.title.Position = Vector2.new(MX + 12, MY + 4); M.title.Text = "JBEZOL AUTO-DJ"; M.title.Visible = show
+    M.sub.Position = Vector2.new(MX + 12, MY + 26)
+    M.sub.Text = (S.running and "RUNNING" or "STOPPED") .. "   |   INSERT hide   F6 start/stop   END panic"
+    M.sub.Visible = show
+    -- keep the selection on screen
+    if M.sel < M.top then M.top = M.sel end
+    if M.sel > M.top + VIS - 1 then M.top = M.sel - VIS + 1 end
+    if M.top > 1 and ITEMS[M.top - 1] and ITEMS[M.top - 1].sec and M.sel == M.top then M.top = M.top - 1 end
+    local y0 = MY + hdrH + 4
+    for i = 1, VIS do
+        local it, row = ITEMS[M.top + i - 1], M.rows[i]
+        local y = y0 + (i - 1) * ROWH
+        if it and show then
+            row.l.Position = Vector2.new(MX + 16, y + 3)
+            row.v.Position = Vector2.new(MX + MW - 150, y + 3)
+            if it.sec then
+                row.l.Text = "// " .. it.sec; row.l.Color = RED; row.v.Text = ""
+            elseif it.act then
+                row.l.Text = "> " .. it.label; row.l.Color = WHITE; row.v.Text = ""
+            else
+                row.l.Text = it.label; row.l.Color = WHITE
+                local vt, vc = itemValue(it); row.v.Text = vt; row.v.Color = vc
+            end
+            row.l.Visible = true; row.v.Visible = true
+            if M.top + i - 1 == M.sel then
+                M.selbar.Position = Vector2.new(MX + 4, y); M.selbar.Size = Vector2.new(MW - 8, ROWH - 2)
+                M.selmark.Position = Vector2.new(MX + 4, y); M.selmark.Size = Vector2.new(3, ROWH - 2)
+            end
+        else
+            row.l.Visible = false; row.v.Visible = false
+        end
+    end
+    M.selbar.Visible = show; M.selmark.Visible = show
+    -- scrollbar
+    local frac = (M.top - 1) / math.max(1, #ITEMS - VIS)
+    local barH = bodyH * VIS / #ITEMS
+    M.scroll.Position = Vector2.new(MX + MW - 5, y0 + (bodyH - barH) * frac)
+    M.scroll.Size = Vector2.new(3, barH); M.scroll.Visible = show
+    -- footer: live status
+    local fy = MY + hdrH + bodyH
+    M.foot.Position = Vector2.new(MX + 4, fy); M.foot.Size = Vector2.new(MW - 8, footH - 4); M.foot.Visible = show
+    local st = tostring(S.status or "")
+    if #st > 52 then st = st:sub(1, 50) .. ".." end
+    M.status.Position = Vector2.new(MX + 10, fy + 3); M.status.Text = st; M.status.Visible = show
+    M.hint.Position = Vector2.new(MX + 10, fy + 20)
+    M.hint.Text = "UP/DOWN move   LEFT/RIGHT change   ENTER select"
+    M.hint.Visible = show
+end
+
+local function moveSel(dir)
+    local i = M.sel
+    for _ = 1, #ITEMS do
+        i = i + dir
+        if i < 1 then i = #ITEMS elseif i > #ITEMS then i = 1 end
+        if not ITEMS[i].sec then M.sel = i; return end
+    end
+end
+
+local function changeItem(it, dir)
+    if not it or it.sec or it.act then return end
+    local v = V(it.id, it.def)
+    if it.kind == "toggle" then CFG[it.id] = not v
+    elseif it.kind == "combo" then CFG[it.id] = ((v or 0) + dir) % #it.opts
+    elseif it.kind == "num" then CFG[it.id] = math.max(it.min, math.min(it.max, v + dir * it.step)) end
+    if it.id ~= "adj_on" then saveCfg() end
+end
+
+local function runAction(a)
+    if a == "skip" then
+        if S.running then S.skip = true; S.status = "Skip queued" else S.status = "Auto DJ isn't running (F6)" end
+    elseif a == "loud" then task.spawn(function() pcall(makeLoud) end)
+    elseif a == "drop" then task.spawn(function() pcall(dropFx, 60 / ((S.liveTrack and S.liveTrack.bpm) or 160)) end)
+    elseif a == "selftest" then runTest("Self-test", selfTest, false)
+    elseif a == "testclick" then runTest("Test click", testClick, true)
+    elseif a == "aim" then runTest("Aim test", aimTest, true)
+    elseif a == "knobtest" then runTest("Knob test", knobTest, true) end
+end
+
+local function activate()
+    local it = ITEMS[M.sel]
+    if not it then return end
+    if it.act then runAction(it.act)
+    elseif it.kind == "toggle" or it.kind == "combo" then changeItem(it, 1) end
+end
+
+-- keyboard: edge-triggered, with hold-to-repeat for arrows
+task.spawn(function()
+    local KEYS = { INS = 0x2D, RSHIFT = 0xA1, UP = 0x26, DOWN = 0x28, LEFT = 0x25, RIGHT = 0x27, ENTER = 0x0D }
+    local was, heldSince, lastRep = {}, {}, {}
+    while true do
+        local now = clock()
+        for name, vk in pairs(KEYS) do
+            local down = iskeypressed(vk)
+            local fire = false
+            if down and not was[name] then fire = true; heldSince[name] = now; lastRep[name] = now
+            elseif down and (name == "UP" or name == "DOWN" or name == "LEFT" or name == "RIGHT")
+                and now - (heldSince[name] or now) > 0.35 and now - (lastRep[name] or 0) > 0.07 then
+                fire = true; lastRep[name] = now
+            end
+            was[name] = down
+            if fire then
+                if name == "INS" or name == "RSHIFT" then M.open = not M.open; saveCfg()
+                elseif M.open then
+                    if name == "UP" then moveSel(-1)
+                    elseif name == "DOWN" then moveSel(1)
+                    elseif name == "LEFT" then changeItem(ITEMS[M.sel], -1)
+                    elseif name == "RIGHT" then changeItem(ITEMS[M.sel], 1)
+                    elseif name == "ENTER" then activate() end
+                end
+            end
+        end
+        pcall(renderMenu)
+        task.wait(0.03)
+    end
 end)
 
-log("Loaded. Get on the decks, run Setup > Self-test, then Test click, then press F6.")
+log("Loaded. Menu: INSERT or RIGHT SHIFT to show/hide. Get on the decks and press F6.")
