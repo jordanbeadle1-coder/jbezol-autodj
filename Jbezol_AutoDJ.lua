@@ -1,5 +1,5 @@
 --[[
-    JBEZOL AUTO-DJ  v6.2  -  for Matcha (Lua VM)  -  THE RAVE DJ console
+    JBEZOL AUTO-DJ  v6.3  -  for Matcha (Lua VM)  -  THE RAVE DJ console
     Built from the real DJConsole layout. Buttons are found by POSITION (Matcha can't read
     their text), the deck times / titles / track list are read directly.
 
@@ -7,7 +7,7 @@
     F7 = aim test   F8 = test click   F4 = self-test
 ]]
 
-print("[Auto-DJ] v6.2 loading...")
+print("[Auto-DJ] v6.3 loading...")
 -- remove the old Matcha tab from earlier versions, and stop any older copy of this script
 pcall(function() UI.RemoveTab("Jbezol Auto-DJ") end)
 local RUN_ID = tostring(os and os.clock and os.clock() or 0) .. "-" .. tostring(math.random(1, 1e9))
@@ -1008,10 +1008,10 @@ end
 ------------------------------------------------------------------------------------------
 local function shuffle(t) for i = #t, 2, -1 do local j = math.random(i); t[i], t[j] = t[j], t[i] end return t end
 local function buildSet()
-    local sel = V("adj_set2", 0)
-    S.smart = (sel == 0)
+    local order = V("adj_order", 0)                -- 0 smart, 1 build-up, 2 shuffled
+    local minBpm = V("adj_minbpm", 0)              -- 0 = every song
+    S.smart = (order == 0)
     S.played, S.setStart = {}, clock()
-    local mode, list = math.max(0, sel - 1), {}
     local source = TRACKS
     S.libMode = (V("adj_lib", 0) == 1)
     if S.libMode then
@@ -1024,21 +1024,30 @@ local function buildSet()
             log("Couldn't read the library (open the track browser once) - using your favorites")
         end
     end
+    local list = {}
     for _, t in ipairs(source) do
         t.style = t.style or styleOf(t)
-        if S.smart or (mode == 2 and t.bpm >= 160) or (mode == 3 and t.bpm >= 195) or mode < 2 then list[#list + 1] = t end
+        if (t.bpm or 0) >= minBpm - 0.5 then list[#list + 1] = t end
+    end
+    if #list == 0 then
+        log("No songs at " .. minBpm .. "+ BPM - using every song instead")
+        for _, t in ipairs(source) do list[#list + 1] = t end
     end
     table.sort(list, function(a, b) return a.bpm < b.bpm end)
-    if mode >= 1 and not S.smart then
-        local tiers, order = {}, {}
+    if order == 2 then
+        list = shuffle(list)
+    elseif order == 1 then
+        local tiers, ord = {}, {}
         for _, t in ipairs(list) do
             local k = math.floor(t.bpm / 10)
-            if not tiers[k] then tiers[k] = {}; order[#order + 1] = k end
+            if not tiers[k] then tiers[k] = {}; ord[#ord + 1] = k end
             table.insert(tiers[k], t)
         end
         list = {}
-        for _, k in ipairs(order) do for _, t in ipairs(shuffle(tiers[k])) do list[#list + 1] = t end end
+        for _, k in ipairs(ord) do for _, t in ipairs(shuffle(tiers[k])) do list[#list + 1] = t end end
     end
+    log(("Set: %d songs%s, order: %s"):format(#list, minBpm > 0 and (" at " .. minBpm .. "+ BPM") or "",
+        ({ "Smart", "Build-up", "Shuffled" })[order + 1] or "?"))
     return list
 end
 local function matchTrack(d)
@@ -1054,12 +1063,10 @@ local function smartPick(cur)
     cur = cur or { bpm = 150, style = "techno" }
     local minB, maxB = math.huge, 0
     for _, t in ipairs(S.set) do minB = math.min(minB, t.bpm); maxB = math.max(maxB, t.bpm) end
-    local mins = V("adj_setmins", 45)
-    local p = math.min(1, (clock() - (S.setStart or clock())) / (mins * 60))
-    local target = minB + (maxB - minB) * (p ^ 0.8)            -- energy curve: builds across the set
     local nPlayed = 0
     for _ in pairs(S.played) do nPlayed = nPlayed + 1 end
-    if nPlayed >= #S.set - 1 then S.played = {} end            -- played everything: start over
+    local p = math.min(1, nPlayed / math.max(1, #S.set - 1))
+    local target = minB + (maxB - minB) * (p ^ 0.8)            -- energy builds across the whole set
     local best, bs
     for _, t in ipairs(S.set) do
         if t.key ~= cur.key and not S.played[t.key] then
@@ -1082,9 +1089,17 @@ local function nextTrack()
     if S.smart then
         local t = smartPick(S.liveTrack)
         if t then return t, 0 end
+        -- every song in the set has played
+        if not V("adj_loop", false) then return nil end
+        S.played = {}
+        if S.liveTrack and S.liveTrack.key then S.played[S.liveTrack.key] = true end
+        log("Played every song in the set - starting a new round")
+        t = smartPick(S.liveTrack)
+        if t then return t, 0 end
+        return nil
     end
     local n = S.idx + 1
-    if n > #S.set then if not V("adj_loop", true) then return nil end; n = 1 end
+    if n > #S.set then if not V("adj_loop", false) then return nil end; n = 1 end
     return S.set[n], n
 end
 
@@ -1438,7 +1453,12 @@ local function djTick(A, B)
     if not S.nextLoaded then
         if L.remaining < 12 then S.status = "Too close to the end to load the next track"; return end
         local nt, ni = nextTrack()
-        if not nt then S.status = "Setlist finished"; return end
+        if not nt then
+            local cnt = 0
+            for _ in pairs(S.played or {}) do cnt = cnt + 1 end
+            S.status = "Set finished - played every song (" .. math.max(cnt, #S.set) .. "). Turn on Loop to keep going"
+            return
+        end
         S.busy = true
         S.status = "Cueing next on deck " .. inS .. ": " .. nt.name .. (S.skip and "  (skip queued)" or "")
         local N = inS == "A" and A or B
@@ -1487,8 +1507,10 @@ local function djTick(A, B)
         return
     end
 
-    S.status = ("PLAYING %s [%d:%02d left] | next: %s - %s in %ds"):format(
-        cur.name or "?", math.floor(L.remaining / 60), math.floor(L.remaining % 60),
+    local cnt = 0
+    for _ in pairs(S.played or {}) do cnt = cnt + 1 end
+    S.status = ("[%d/%d] %s - %d:%02d left | next: %s (%s in %ds)"):format(
+        math.max(1, cnt), #S.set, cur.name or "?", math.floor(L.remaining / 60), math.floor(L.remaining % 60),
         S.nextT.name, plan.label, math.floor(L.remaining - lead))
 
     if V("adj_knobs", true) and clock() - (S.lastSanity or 0) > 8 then
@@ -1752,12 +1774,12 @@ end
 local PAGES = {
     { name = "AUTO DJ", items = {
         { id = "adj_lib", label = "Songs from", kind = "combo", def = 0, opts = { "My favorites", "Whole library" } },
-        { id = "adj_set2", label = "Setlist", kind = "combo", def = 0, opts = { "Smart", "Build-up", "Shuffled", "Peak 160+", "Uptempo 200+" } },
-        { id = "adj_setmins", label = "Energy build (min)", kind = "num", def = 45, min = 10, max = 120, step = 5 },
+        { id = "adj_minbpm", label = "Only songs at BPM or faster", kind = "num", def = 0, min = 0, max = 220, step = 5 },
+        { id = "adj_order", label = "Order", kind = "combo", def = 0, opts = { "Smart", "Build-up", "Shuffled" } },
         { id = "adj_bars", label = "Blend length (bars)", kind = "num", def = 16, min = 4, max = 32, step = 4 },
         { id = "adj_blendmax", label = "Blend if BPM gap under %", kind = "num", def = 5, min = 1, max = 12, step = 0.5 },
         { id = "adj_reset", label = "Reset pitch after blend", kind = "toggle", def = true },
-        { id = "adj_loop", label = "Loop setlist", kind = "toggle", def = true },
+        { id = "adj_loop", label = "Start over after every song", kind = "toggle", def = false },
         { act = "skip", label = "SKIP / MIX NOW" },
     } },
     { name = "MIXING", items = {
@@ -2008,7 +2030,7 @@ local function render()
         local st = tostring(S.status or "")
         if #st > 70 then st = st:sub(1, 68) .. ".." end
         text(st, X + 12, sy + 8, 13, C.white)
-        text("v6.2  |  INSERT", X + WW - 12 - 100, sy + 8, 12, C.gray)
+        text("v6.3  |  INSERT", X + WW - 12 - 100, sy + 8, 12, C.gray)
     end
 
     -- small "JBEZOL" pill when the window is closed
