@@ -1,5 +1,5 @@
 --[[
-    JBEZOL AUTO-DJ  v6.0  -  for Matcha (Lua VM)  -  THE RAVE DJ console
+    JBEZOL AUTO-DJ  v6.1  -  for Matcha (Lua VM)  -  THE RAVE DJ console
     Built from the real DJConsole layout. Buttons are found by POSITION (Matcha can't read
     their text), the deck times / titles / track list are read directly.
 
@@ -7,7 +7,15 @@
     F7 = aim test   F8 = test click   F4 = self-test
 ]]
 
-print("[Auto-DJ] v6.0 loading...")
+print("[Auto-DJ] v6.1 loading...")
+-- remove the old Matcha tab from earlier versions, and stop any older copy of this script
+pcall(function() UI.RemoveTab("Jbezol Auto-DJ") end)
+local RUN_ID = tostring(os and os.clock and os.clock() or 0) .. "-" .. tostring(math.random(1, 1e9))
+pcall(function() _G.JBEZOL_RUN = RUN_ID end)
+local function alive()
+    local ok, cur = pcall(function() return _G.JBEZOL_RUN end)
+    return (not ok) or cur == nil or cur == RUN_ID
+end
 pcall(function() setrobloxinput(true) end)
 
 ------------------------------------------------------------------------------------------
@@ -1619,7 +1627,7 @@ end
 
 -- PANIC (END): its own loop, so it works even while the script is busy loading / mixing
 task.spawn(function()
-    while true do
+    while alive() do
         if iskeypressed(VK.PANIC) and not S.panicking then
             S.panicking = true
             S.abort = true
@@ -1642,7 +1650,7 @@ S.prevOn = true -- treat the saved toggle as "already on" so it can't auto-start
 CFG["adj_on"] = false
 
 task.spawn(function()
-    while true do
+    while alive() do
         local f6 = iskeypressed(VK.F6)
         if f6 and not S.f6 then
             local want = not (S.running)
@@ -1921,7 +1929,7 @@ end
 task.spawn(function()
     local KEYS = { INS = 0x2D, RSHIFT = 0xA1, UP = 0x26, DOWN = 0x28, LEFT = 0x25, RIGHT = 0x27, ENTER = 0x0D }
     local was, heldSince, lastRep = {}, {}, {}
-    while true do
+    while alive() do
         local now = clock()
         for name, vk in pairs(KEYS) do
             local down = iskeypressed(vk)
@@ -1946,6 +1954,14 @@ task.spawn(function()
         pcall(renderMenu)
         task.wait(0.03)
     end
+    -- a newer copy started: clean up our drawings
+    pcall(function()
+        for _, k in ipairs({ "bg", "border", "head", "title", "sub", "selbar", "selmark", "scroll", "foot", "status", "hint" }) do
+            if M[k] then M[k]:Remove() end
+        end
+        for _, r in ipairs(M.rows) do r.l:Remove(); r.v:Remove() end
+    end)
+    pcall(function() overlay:Remove() end)
 end)
 
 log("Loaded. Menu: INSERT or RIGHT SHIFT to show/hide. Get on the decks and press F6.")
