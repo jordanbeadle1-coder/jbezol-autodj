@@ -1,5 +1,5 @@
 --[[
-    JBEZOL AUTO-DJ  v6.3  -  for Matcha (Lua VM)  -  THE RAVE DJ console
+    JBEZOL AUTO-DJ  v6.4  -  for Matcha (Lua VM)  -  THE RAVE DJ console
     Built from the real DJConsole layout. Buttons are found by POSITION (Matcha can't read
     their text), the deck times / titles / track list are read directly.
 
@@ -7,7 +7,7 @@
     F7 = aim test   F8 = test click   F4 = self-test
 ]]
 
-print("[Auto-DJ] v6.3 loading...")
+print("[Auto-DJ] v6.4 loading...")
 -- remove the old Matcha tab from earlier versions, and stop any older copy of this script
 pcall(function() UI.RemoveTab("Jbezol Auto-DJ") end)
 local RUN_ID = tostring(os and os.clock and os.clock() or 0) .. "-" .. tostring(math.random(1, 1e9))
@@ -1805,6 +1805,7 @@ local PAGES = {
     { name = "SETUP", items = {
         { id = "adj_autoyoff", label = "Auto click offset", kind = "toggle", def = true },
         { id = "adj_yoff2", label = "Manual click offset (px)", kind = "num", def = 24, min = -80, max = 80, step = 2 },
+        { id = "adj_mousedot", label = "Show mouse dot", kind = "toggle", def = true },
         { act = "calib", label = "RE-CALIBRATE MOUSE" },
         { act = "selftest", label = "SELF-TEST" },
         { act = "testclick", label = "TEST CLICK" },
@@ -2030,7 +2031,7 @@ local function render()
         local st = tostring(S.status or "")
         if #st > 70 then st = st:sub(1, 68) .. ".." end
         text(st, X + 12, sy + 8, 13, C.white)
-        text("v6.3  |  INSERT", X + WW - 12 - 100, sy + 8, 12, C.gray)
+        text("v6.4  |  INSERT", X + WW - 12 - 100, sy + 8, 12, C.gray)
     end
 
     -- small "JBEZOL" pill when the window is closed
@@ -2043,6 +2044,13 @@ local function render()
         box(px, py, 4, 28, C.red, true, 1)
         text("JBEZOL", px + 50, py + 6, 15, C.redHi, true)
         hit(px, py, 92, 28, function() W.open = true end)
+    end
+
+    -- red dot where the window thinks your mouse is (Setup > Show mouse dot)
+    if V("adj_mousedot", true) and MOUSE.x then
+        ALPHA = 1
+        box(MOUSE.x - 4, MOUSE.y - 4, 8, 8, C.redHi, true, 1)
+        box(MOUSE.x - 6, MOUSE.y - 6, 12, 12, C.white, false, 1)
     end
 
     -- hide unused pool objects
@@ -2082,8 +2090,12 @@ task.spawn(function()
 
         MOUSE.x, MOUSE.y = mouseXY()
         local down = false
-        pcall(function() down = ismouse1pressed() end)
-        local ok = pcall(render)
+        local okp, perr = pcall(function() down = ismouse1pressed() end)
+        if not okp and not W.pressLogged then W.pressLogged = true; log("ismouse1pressed failed: " .. tostring(perr)) end
+        local ok, rerr = pcall(render)
+        if not ok and not W.errLogged then W.errLogged = true; log("Window draw error: " .. tostring(rerr)); S.status = "Window error - tell Claude: " .. tostring(rerr) end
+        if not MOUSE.x and not W.noMouseLogged then W.noMouseLogged = true; log("Window: Matcha gives no mouse position") end
+        if down and not wasDown then log(("Click at %s, %s (raw %s)"):format(tostring(MOUSE.x and math.floor(MOUSE.x)), tostring(MOUSE.y and math.floor(MOUSE.y)), tostring(select(1, rawMouse())))) end
         if ok and MOUSE.x then
             if down and not wasDown then
                 active = nil
